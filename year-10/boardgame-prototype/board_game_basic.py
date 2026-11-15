@@ -21,9 +21,9 @@ pygame.display.set_caption("Cat Board Game")
 clock = pygame.time.Clock()
 
 # Fonts (base font sizes)
-font_large = pygame.font.SysFont("arial", 32, bold=True)
-font_medium = pygame.font.SysFont("arial", 22)
-font_small = pygame.font.SysFont("arial", 18)
+font_large = pygame.font.SysFont("arial", 24, bold=True)
+font_medium = pygame.font.SysFont("arial", 16)
+font_small = pygame.font.SysFont("arial", 14)
 
 # --- LOAD & SCALE IMAGES ---
 FILE_NAME_BOARD = "grid-v2-x30-arrows.png"
@@ -97,8 +97,8 @@ def get_cell_center(row, col, b_width, b_height):
 	return (int(x), int(y))
 
 # --- GAME STATE VARIABLES ---
-current_index = 0
-target_index = 0
+player_positions = [0] * MAX_PLAYER_COUNT
+target_indeces = [0] * MAX_PLAYER_COUNT
 dice_value = None
 is_rolling = False
 roll_timer = 0
@@ -106,16 +106,16 @@ move_timer = 0
 game_won = False
 
 def reset_game():
-	global current_index, target_index, dice_value, is_rolling, game_won
-	current_index = 0
-	target_index = 0
+	global player_positions, target_index, dice_value, is_rolling, game_won
+	player_positions = [0] * MAX_PLAYER_COUNT
+	target_indeces = [0] * MAX_PLAYER_COUNT
 	dice_value = None
 	is_rolling = False
 	game_won = False
 
 def trigger_roll():
 	global is_rolling, roll_timer
-	if not is_rolling and current_index == target_index and not game_won:
+	if not is_rolling and player_positions == target_indeces and not game_won:
 		is_rolling = True
 		roll_timer = 18
 
@@ -125,7 +125,7 @@ while running:
 	current_w, current_h = screen.get_size()
 
 	# Keep board proportional to window width, reserving 110px at bottom for UI
-	curr_board_height = max(400, current_h - 110)
+	curr_board_height = max(200, current_h - 110)
 	curr_board_width = current_w
 
 	# Rescale board image dynamically to fit current window size
