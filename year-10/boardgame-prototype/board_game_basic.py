@@ -2,7 +2,38 @@ import pygame
 import random
 import sys
 
-from helper_functions import get_player_count, convert_white_to_transparent, MAX_PLAYER_COUNT
+# from helper_functions import get_player_count, convert_white_to_transparent, MAX_PLAYER_COUNT
+# --- helper_functions.py ---
+
+MAX_PLAYER_COUNT = 4
+
+def get_player_count():
+	while True:
+		try:
+			# Read input from the terminal
+			user_input = input(f"Enter the player count (number between 1 and {MAX_PLAYER_COUNT}): ")
+
+			# Attempt to convert the input to an integer
+			number = int(user_input)
+
+			# Verify if the number is within the acceptable range
+			if 1 <= number <= MAX_PLAYER_COUNT:
+				return number
+			else:
+				print(f"Invalid range. Please enter a number from 1 to {MAX_PLAYER_COUNT}.")
+
+		except ValueError:
+			# Handle cases where the input is not a valid integer (e.g. letters, symbols)
+			print("Invalid input. Please enter a whole number.")
+
+# Remove white/light-gray background pixels around the sprite (do this once on raw image)
+def convert_white_to_transparent(sprite_raw):
+	SPRITE_RAW_SIZE = sprite_raw.get_size()
+	for x in range(SPRITE_RAW_SIZE[0]):
+		for y in range(SPRITE_RAW_SIZE[1]):
+			r, g, b, a = sprite_raw.get_at((x, y))
+			if r > 215 and g > 215 and b > 215 and abs(r - g) < 10 and abs(g - b) < 10:
+				sprite_raw.set_at((x, y), (255, 255, 255, 0))
 
 # --- INITIALIZATION ---
 pygame.init()
@@ -21,7 +52,7 @@ pygame.display.set_caption("Cat Board Game")
 clock = pygame.time.Clock()
 
 # Fonts (base font sizes)
-font_large = pygame.font.SysFont("arial", 32, bold=True)
+font_large = pygame.font.SysFont("arial", 30, bold=True)
 font_medium = pygame.font.SysFont("arial", 22)
 font_small = pygame.font.SysFont("arial", 18)
 
@@ -32,6 +63,12 @@ FILE_NAMES_CATS = [
 	"cat-black.jpg",
 	"cat-grey.jpg",
 	"cat-stripes.jpg"
+]
+PLAYER_NAMES = [
+	"Orange Cat",
+	"Black Cat",
+	"Grey Cat",
+	"Stripes Cat"
 ]
 
 def load_image(file_name):
@@ -96,9 +133,26 @@ def get_cell_center(row, col, b_width, b_height):
 	y = margin_y + (row + 0.5) * cell_h
 	return (int(x), int(y))
 
+def get_player_offset(player_idx, total_players, cell_w, cell_h):
+	"""Offsets sprites slightly so multiple cats on the same square don't completely hide one another."""
+	if total_players == 1:
+		return (0, 0)
+	offsets_2 = [(-0.18, 0.0), (0.18, 0.0)]
+	offsets_4 = [(-0.18, -0.16), (0.18, -0.16), (-0.18, 0.16), (0.18, 0.16)]
+	if total_players == 2:
+		dx, dy = offsets_2[player_idx]
+	elif total_players == 3:
+		offsets_3 = [(-0.20, -0.12), (0.20, -0.12), (0.0, 0.18)]
+		dx, dy = offsets_3[player_idx]
+	else:
+		dx, dy = offsets_4[player_idx]
+	return (int(dx * cell_w), int(dy * cell_h))
+
 # --- GAME STATE VARIABLES ---
-current_index = 0
-target_index = 0
+current_indices = [0] * player_count
+target_indices = [0] * player_count
+active_player = 0
+winner = None
 dice_value = None
 is_rolling = False
 roll_timer = 0
@@ -106,16 +160,24 @@ move_timer = 0
 game_won = False
 
 def reset_game():
-	global current_index, target_index, dice_value, is_rolling, game_won
-	current_index = 0
-	target_index = 0
+	global current_indices, target_indices, active_player, winner
+	global dice_value, is_rolling, roll_timer, move_timer, game_won
+	current_indices = [0] * player_count
+	target_indices = [0] * player_count
+	active_player = 0
+	winner = None
 	dice_value = None
 	is_rolling = False
+	roll_timer = 0
+	move_timer = 0
 	game_won = False
+
+def is_active_player_moving():
+	return current_indices[active_player] < target_indices[active_player]
 
 def trigger_roll():
 	global is_rolling, roll_timer
-	if not is_rolling and current_index == target_index and not game_won:
+	if not is_rolling and not is_active_player_moving() and not game_won:
 		is_rolling = True
 		roll_timer = 18
 
@@ -127,6 +189,9 @@ while running:
 	# Keep board proportional to window width, reserving 110px at bottom for UI
 	curr_board_height = max(400, current_h - 110)
 	curr_board_width = current_w
+
+	cell_w = curr_board_width / 6
+	cell_h = curr_board_height / 5
 
 	# Rescale board image dynamically to fit current window size
 	scaled_board_img = pygame.transform.smoothscale(board_raw, (curr_board_width, curr_board_height))
@@ -167,16 +232,23 @@ while running:
 		roll_timer -= 1
 		if roll_timer <= 0:
 			is_rolling = False
-			target_index = min(current_index + dice_value, len(square_centers) - 1)
+			start_pos = current_indices[active_player]
+			target_indices[active_player] = min(start_pos + dice_value, len(square_centers) - 1)
 			move_timer = 10
 
-	elif current_index < target_index:
+	elif is_active_player_moving():
 		move_timer -= 1
 		if move_timer <= 0:
-			current_index += 1
+			current_indices[active_player] += 1
 			move_timer = 10
-			if current_index == len(square_centers) - 1:
+
+			# Check if active player reached the final square
+			if current_indices[active_player] == len(square_centers) - 1:
 				game_won = True
+				winner = active_player
+			# If step finished and haven't reached target yet, keep moving; otherwise pass turn
+			elif current_indices[active_player] == target_indices[active_player]:
+				active_player = (active_player + 1) % player_count
 
 	# --- RENDERING ---
 	screen.fill((245, 246, 250))
@@ -184,43 +256,59 @@ while running:
 	# Draw scaled game board
 	screen.blit(scaled_board_img, (0, 0))
 
-	for i in range(player_count):
-		# Rescale sprite image proportional to board grid size
-		sprite_size_w = int(curr_board_width / 6 * 0.7)
-		sprite_size_h = int(curr_board_height / 5 * 0.7)
-		scaled_sprite_img = pygame.transform.smoothscale(sprites_raw[i], (max(20, sprite_size_w), max(20, sprite_size_h)))
+	# Slightly smaller sprites when multiple players share the board
+	scale_factor = 0.7 if player_count == 1 else 0.52
+	sprite_size_w = int(cell_w * scale_factor)
+	sprite_size_h = int(cell_h * scale_factor)
 
-		# Draw the sprite centered in its current square
-		sprite_center = square_centers[current_index]
-		sprite_rect = scaled_sprite_img.get_rect(center=sprite_center)
+	# Draw non-active players first, then active player on top so they stand out
+	draw_order = [idx for idx in range(player_count) if idx != active_player] + [active_player]
+
+	for i in draw_order:
+		scaled_sprite_img = pygame.transform.smoothscale(
+			sprites_raw[i], (max(20, sprite_size_w), max(20, sprite_size_h))
+		)
+		base_x, base_y = square_centers[current_indices[i]]
+		off_x, off_y = get_player_offset(i, player_count, cell_w, cell_h)
+		sprite_rect = scaled_sprite_img.get_rect(center=(base_x + off_x, base_y + off_y))
 		screen.blit(scaled_sprite_img, sprite_rect)
+
+		# Highlight active player's sprite with a subtle border when game is ongoing
+		if i == active_player and not game_won:
+			pygame.draw.rect(screen, (52, 152, 219), sprite_rect.inflate(6, 6), width=3, border_radius=8)
 
 	# Draw Bottom UI Bar
 	ui_height_val = current_h - curr_board_height
 	pygame.draw.rect(screen, (35, 40, 50), (0, curr_board_height, current_w, ui_height_val))
 
 	# Status / Dice Text
-	square_num = current_index + 1
+	active_name = PLAYER_NAMES[active_player]
+	active_sq = current_indices[active_player] + 1
+	positions_summary = "  |  ".join(
+		[f"{PLAYER_NAMES[p]}: Sq {current_indices[p] + 1}" for p in range(player_count)]
+	)
+
 	if game_won:
-		status_text = "🎉 Purr-fect! The cat reached Square 30!"
+		winner_name = PLAYER_NAMES[winner]
+		status_text = f"🎉 Purr-fect! {winner_name} reached Square 30!"
 		sub_text = "Press SPACE, R, or click 'Play Again' to restart."
 	elif is_rolling:
-		status_text = f"Rolling dice... [ {dice_value} ]"
-		sub_text = f"Current Square: {square_num} / 30"
-	elif current_index < target_index:
-		status_text = f"Rolled a {dice_value}! Moving..."
-		sub_text = f"Square: {square_num} -> {target_index + 1}"
+		status_text = f"{active_name} rolling... [ {dice_value} ]"
+		sub_text = positions_summary
+	elif is_active_player_moving():
+		status_text = f"{active_name} rolled {dice_value}! Moving..."
+		sub_text = f"{active_name}: Square {active_sq} -> {target_indices[active_player] + 1}"
 	else:
 		dice_display = f"Last Roll: {dice_value}  |  " if dice_value else ""
-		status_text = f"{dice_display}Current Square: {square_num} of 30"
-		sub_text = "Press SPACE or click 'Roll Dice' to move."
+		status_text = f"{dice_display}{active_name}'s Turn (Sq {active_sq}/30)"
+		sub_text = positions_summary
 
 	screen.blit(font_large.render(status_text, True, (255, 255, 255)), (30, curr_board_height + 15))
-	screen.blit(font_small.render(sub_text, True, (180, 190, 205)), (30, curr_board_height + 55))
+	screen.blit(font_small.render(sub_text, True, (180, 190, 205)), (30, curr_board_height + 58))
 
 	# Draw Roll / Play Again Button
 	btn_color = (46, 204, 113) if game_won else (52, 152, 219)
-	if is_rolling or current_index < target_index:
+	if is_rolling or is_active_player_moving():
 		btn_color = (127, 140, 141)
 
 	pygame.draw.rect(screen, btn_color, roll_button, border_radius=10)
