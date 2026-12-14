@@ -122,4 +122,3 @@ if __name__ == "__main__":
         sys.exit(1)
 
     import_users(args.csv_file, update_existing=args.update)
-
