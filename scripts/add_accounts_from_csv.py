@@ -14,6 +14,7 @@ from sqlalchemy.orm import sessionmaker
 DB_PATH = "/opt/tljh/state/jupyterhub.sqlite"
 USERNAME_COL = "Internet - Unique Logon"
 PASSWORD_COL = "Internet - Password Display - Student"
+EMAIL_COL = "Student email - School"
 
 
 def backup_database(db_path: str):
@@ -52,17 +53,25 @@ def import_users(csv_path: str, update_existing: bool = False):
             # Strip accidental leading/trailing whitespace from header names
             reader.fieldnames = [h.strip() for h in reader.fieldnames]
 
-            if USERNAME_COL not in reader.fieldnames or PASSWORD_COL not in reader.fieldnames:
+            # Username and password are required; email is optional
+            required_cols = [USERNAME_COL, PASSWORD_COL]
+            missing_cols = [col for col in required_cols if col not in reader.fieldnames]
+
+            if missing_cols:
                 print(
-                    f"Error: Missing required columns.\n"
-                    f"Expected: '{USERNAME_COL}' and '{PASSWORD_COL}'\n"
-                    f"Found:    {reader.fieldnames}"
+                    f"Error: Missing required column(s): {missing_cols}\n"
+                    f"Found headers: {reader.fieldnames}"
                 )
                 sys.exit(1)
+
+            has_email_col = EMAIL_COL in reader.fieldnames
+            if not has_email_col:
+                print(f"[i] '{EMAIL_COL}' column not found; importing without emails.")
 
             for line_num, row in enumerate(reader, start=2):
                 username = (row.get(USERNAME_COL) or "").strip()
                 password = (row.get(PASSWORD_COL) or "").strip()
+                email = (row.get(EMAIL_COL) or "").strip() or None if has_email_col else None
 
                 if not username or not password:
                     print(f"[!] Line {line_num}: Skipping row with missing username or password.")
@@ -72,24 +81,32 @@ def import_users(csv_path: str, update_existing: bool = False):
                 hashed_pw = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt())
                 existing_user = db.query(UserInfo).filter_by(username=username).first()
 
-                if existing_user:
-                    if update_existing:
-                        existing_user.password = hashed_pw
-                        existing_user.is_authorized = True
-                        print(f"[~] Updated password for existing user: {username}")
-                        updated += 1
+                try:
+                    if existing_user:
+                        if update_existing:
+                            existing_user.password = hashed_pw
+                            existing_user.is_authorized = True
+                            if email:
+                                existing_user.email = email
+                            print(f"[~] Updated existing user: {username} ({email or 'no email'})")
+                            updated += 1
+                        else:
+                            print(f"[-] Skipped existing user: {username}")
+                            skipped += 1
                     else:
-                        print(f"[-] Skipped existing user: {username}")
-                        skipped += 1
-                else:
-                    new_user = UserInfo(
-                        username=username,
-                        password=hashed_pw,
-                        is_authorized=True,
-                    )
-                    db.add(new_user)
-                    print(f"[+] Added & authorized: {username}")
-                    added += 1
+                        new_user = UserInfo(
+                            username=username,
+                            password=hashed_pw,
+                            email=email,
+                            is_authorized=True,
+                        )
+                        db.add(new_user)
+                        print(f"[+] Added & authorized: {username} ({email or 'no email'})")
+                        added += 1
+                except AssertionError:
+                    # UserInfo.validate_email raises AssertionError on invalid email formats
+                    print(f"[!] Line {line_num}: Skipping '{username}' due to invalid email format: '{email}'")
+                    skipped += 1
 
         db.commit()
         print("\n--- Import Summary ---")
@@ -107,13 +124,13 @@ def import_users(csv_path: str, update_existing: bool = False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="Batch add users to TLJH NativeAuthenticator from a student CSV."
+        description="Batch add users (and optional emails) to TLJH NativeAuthenticator from a student CSV."
     )
     parser.add_argument("csv_file", help="Path to your exported CSV file")
     parser.add_argument(
         "--update",
         action="store_true",
-        help="Update passwords if usernames already exist (default: skip existing)",
+        help="Update passwords (and emails, if present) for existing users",
     )
     args = parser.parse_args()
 
